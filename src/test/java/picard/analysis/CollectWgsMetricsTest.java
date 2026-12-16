@@ -463,6 +463,50 @@ public class CollectWgsMetricsTest extends CommandLineProgramTest {
         Assert.assertEquals(metrics.PCT_EXC_CAPPED, 0.0);
     }
 
+    /**
+     * Above COVERAGE_CAP, the unfiltered base quality histogram counts the first bases of the pileup. A read with a
+     * deletion starts before a read that starts in the deletion, so it comes first in the pileup after the deletion
+     * too, and with a cap of 1 its quality is the one counted there, by both algorithms.
+     */
+    @Test
+    public void testFastAlgorithmCountsTheSameBaseQualitiesAboveTheCoverageCap() throws IOException {
+        final SAMRecordSetBuilder setBuilder = CollectWgsMetricsTestUtils.createTestSAMBuilder(CHR_M_REFERENCE, READ_GROUP_ID, SAMPLE, PLATFORM, LIBRARY);
+        setBuilder.setReadLength(10);
+        // covers 1-5 and 16-20, quality 40; its mate is on 300-309
+        setBuilder.addPair("Deletion", 0, 1, 300, false, false, "5M10D5M", "10M", false, true, 40);
+        // covers 10-19, quality 20; its mate is on 400-409
+        setBuilder.addPair("InTheDeletion", 0, 10, 400, false, false, "10M", "10M", false, true, 20);
+
+        final String[] outputs = new String[2];
+        for (final boolean useFastAlgorithm : new boolean[]{false, true}) {
+            final File testSamFile = VcfTestUtils.createTemporaryIndexedFile("testBaseQualitiesAboveTheCap", ".bam", getTempOutputDir());
+            try (SAMFileWriter writer = new SAMFileWriterFactory().setCreateIndex(true).makeBAMWriter(setBuilder.getHeader(), false, testSamFile)) {
+                for (final SAMRecord record : setBuilder) {
+                    writer.addAlignment(record);
+                }
+            }
+            final File outfile = getTempOutputFile("testBaseQualitiesAboveTheCap", ".txt");
+            final String[] args = new String[]{
+                    "INPUT=" + testSamFile.getAbsolutePath(),
+                    "OUTPUT=" + outfile.getAbsolutePath(),
+                    "REFERENCE_SEQUENCE=" + CHR_M_REFERENCE.getAbsolutePath(),
+                    "INCLUDE_BQ_HISTOGRAM=true",
+                    "COVERAGE_CAP=1",
+                    "USE_FAST_ALGORITHM=" + useFastAlgorithm
+            };
+            Assert.assertEquals(runPicardCommandLine(args), 0);
+
+            final MetricsFile<WgsMetrics, Integer> output = new MetricsFile<>();
+            try (FileReader reader = new FileReader(outfile)) {
+                output.read(reader);
+            }
+            // the base quality histogram (the second one); its bin at quality 40 holds 1-5 and 16-20 and the first mate
+            final Histogram<Integer> baseQualities = output.getAllHistograms().get(1);
+            outputs[useFastAlgorithm ? 1 : 0] = baseQualities.toString() + " q40=" + baseQualities.get(40).getValue();
+        }
+        Assert.assertEquals(outputs[1], outputs[0]);
+    }
+
     @Test(dataProvider = "wgsAlgorithm")
     public void testGiantDeletion(final String useFastAlgorithm) throws IOException {
         final File reference = CHR_M_REFERENCE;
