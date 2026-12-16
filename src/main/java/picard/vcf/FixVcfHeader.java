@@ -55,7 +55,7 @@ import picard.nio.PicardHtsPath;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -190,7 +190,7 @@ public class FixVcfHeader extends CommandLineProgram {
             }
 
             // create the output header
-            final Set<VCFHeaderLine> headerLines = new HashSet<>(existingHeader.getMetaDataInInputOrder());
+            final Set<VCFHeaderLine> headerLines = new LinkedHashSet<>(existingHeader.getMetaDataInInputOrder());
             VCFStandardHeaderLines.addStandardFormatLines(headerLines, false, Genotype.PRIMARY_KEYS); // This is very frustrating to have to add
             headerLines.addAll(filterHeaderLines.values());
             headerLines.addAll(infoHeaderLines.values());

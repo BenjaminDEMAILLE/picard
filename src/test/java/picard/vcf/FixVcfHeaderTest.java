@@ -25,7 +25,9 @@
 
 package picard.vcf;
 
+import htsjdk.samtools.SAMSequenceRecord;
 import htsjdk.samtools.util.CloserUtil;
+import htsjdk.tribble.index.IndexFactory;
 import htsjdk.variant.vcf.VCFFileReader;
 import htsjdk.variant.vcf.VCFHeader;
 import org.testng.Assert;
@@ -37,6 +39,8 @@ import picard.nio.PicardHtsPath;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * Tests for FixVcfHeader.
@@ -110,6 +114,27 @@ public class FixVcfHeaderTest {
                 {2,                 null,                         true},  // tests that the MissingFilter FILTER is found (in the second record)
                 {Integer.MAX_VALUE, null,                         true}   // tests discovering the header lines from the VCF using all records (with CHECK_FIRST_N_RECORDS set to infinity)
         };
+    }
+
+    @Test
+    public void testRebuiltHeaderKeepsTheInputContigOrder() throws IOException {
+        final FixVcfHeader program = new FixVcfHeader();
+        final File outputVcf = VcfTestUtils.createTemporaryIndexedFile("output.", ".vcf");
+        program.INPUT  = INPUT_VCF;
+        program.OUTPUT = outputVcf;
+        Assert.assertEquals(program.instanceMain(new String[0]), 0);
+
+        final List<String> expected;
+        try (final VCFFileReader reader = new VCFFileReader(INPUT_VCF.toPath(), false)) {
+            expected = reader.getFileHeader().getSequenceDictionary().getSequences().stream()
+                    .map(SAMSequenceRecord::getSequenceName).collect(Collectors.toList());
+        }
+        // the on-the-fly index records the header's sequence dictionary, in its order
+        final List<String> actual = IndexFactory.loadIndex(outputVcf.getAbsolutePath() + ".idx").getProperties().keySet().stream()
+                .filter(key -> key.startsWith("DICT:"))
+                .map(key -> key.substring("DICT:".length()))
+                .collect(Collectors.toList());
+        Assert.assertEquals(actual, expected);
     }
 
     @Test(expectedExceptions=java.lang.IllegalStateException.class)
