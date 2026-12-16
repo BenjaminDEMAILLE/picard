@@ -26,8 +26,11 @@
 package picard.vcf;
 
 import htsjdk.samtools.util.CloserUtil;
+import htsjdk.variant.variantcontext.VariantContext;
 import htsjdk.variant.vcf.VCFFileReader;
 import htsjdk.variant.vcf.VCFHeader;
+import htsjdk.variant.vcf.VCFHeaderLineType;
+import htsjdk.variant.vcf.VCFInfoHeaderLine;
 import org.testng.Assert;
 import org.testng.annotations.BeforeTest;
 import org.testng.annotations.DataProvider;
@@ -37,6 +40,8 @@ import picard.nio.PicardHtsPath;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.util.List;
 
 /**
  * Tests for FixVcfHeader.
@@ -121,5 +126,36 @@ public class FixVcfHeaderTest {
     @Test(expectedExceptions=PicardException.class)
     public void testReplaceHeaderWithDifferentSamplesError() throws IOException {
         runFixVcfHeader(-1, HEADER_VCF_WITH_EXTRA_SAMPLE, true);
+    }
+
+    @DataProvider(name="testMissingFlagDataProvider")
+    public Object[][] testMissingFlagDataProvider() {
+        return new Object[][] {{".vcf"}, {".bcf"}};
+    }
+
+    @Test(dataProvider = "testMissingFlagDataProvider")
+    public void testMissingFlagIsDeclaredAsFlag(final String outputExtension) throws IOException {
+        final File inputVcf = File.createTempFile("missing_flag.", ".vcf");
+        inputVcf.deleteOnExit();
+        Files.write(inputVcf.toPath(), List.of(
+                "##fileformat=VCFv4.2",
+                "##FORMAT=<ID=GT,Number=1,Type=String,Description=\"Genotype\">",
+                "##contig=<ID=chr1,length=2000>",
+                "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tsample",
+                "chr1\t100\t.\tA\tG\t50\tPASS\tMISSING_FLAG\tGT\t0/1"));
+        final File output = VcfTestUtils.createTemporaryIndexedFile("output.", outputExtension);
+
+        final FixVcfHeader program = new FixVcfHeader();
+        program.INPUT  = new PicardHtsPath(inputVcf);
+        program.OUTPUT = output;
+        Assert.assertEquals(program.instanceMain(new String[0]), 0);
+
+        try (final VCFFileReader reader = new VCFFileReader(output, false)) {
+            final VCFInfoHeaderLine line = reader.getFileHeader().getInfoHeaderLine("MISSING_FLAG");
+            Assert.assertNotNull(line);
+            Assert.assertEquals(line.getType(), VCFHeaderLineType.Flag);
+            final VariantContext ctx = reader.iterator().next();
+            Assert.assertTrue(ctx.getAttributeAsBoolean("MISSING_FLAG", false));
+        }
     }
 }

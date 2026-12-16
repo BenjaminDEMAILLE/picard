@@ -171,7 +171,12 @@ public class FixVcfHeader extends CommandLineProgram {
                         final String id = attribute.getKey();
                         if (!existingHeader.hasInfoLine(id) && !infoHeaderLines.containsKey(id)) {
                             log.info("Will add an INFO line with id: " + id);
-                            infoHeaderLines.put(id, new VCFInfoHeaderLine(id, VCFHeaderLineCount.UNBOUNDED, VCFHeaderLineType.String, "Missing description: this INFO line was added by Picard's FixVCFHeader"));
+                            final String description = "Missing description: this INFO line was added by Picard's FixVCFHeader";
+                            // a key with no value is read as Boolean.TRUE: declare it as a flag, not a string
+                            final VCFInfoHeaderLine line = attribute.getValue() instanceof Boolean
+                                    ? new VCFInfoHeaderLine(id, 0, VCFHeaderLineType.Flag, description)
+                                    : new VCFInfoHeaderLine(id, VCFHeaderLineCount.UNBOUNDED, VCFHeaderLineType.String, description);
+                            infoHeaderLines.put(id, line);
                         }
                     }
                     // FORMAT
